@@ -1,12 +1,6 @@
 """
 Análisis de Defecto Lomo — Galvanizado Ternium
 Streamlit app: sube tus CSVs y el xlsx, genera el reporte automáticamente.
-
-Archivos necesarios:
-  - PM400 caliente .csv
-  - Triple spot PG100 .csv
-  - Perfil recubrimiento PG100 .csv   (opcional)
-  - PD200 medición manual .xlsx        (opcional)
 """
 
 import streamlit as st
@@ -18,6 +12,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 import io
+import re
 import warnings
 warnings.filterwarnings('ignore')
 
@@ -30,7 +25,6 @@ st.set_page_config(
     layout="wide",
 )
 
-# Colores corporativos del reporte
 AZUL   = '#1D3557'
 ROJO   = '#E63946'
 VERDE  = '#2DC653'
@@ -38,6 +32,64 @@ AMBAR  = '#F4A261'
 GRIS   = '#6B7280'
 BG     = '#F8F9FB'
 WHITE  = '#FFFFFF'
+
+# ── Tabla de capas ────────────────────────────────────────
+CAPAS = {
+    'F30':     dict(min=92,    obj=106.6, max=121.3, min_ctrl=99.3,  max_ctrl=114.0),
+    'AUT_G40': dict(min=123,   obj=137.7, max=152.4, min_ctrl=130.4, max_ctrl=145.1),
+    'A60':     dict(min=184.0, obj=189,   max=195,   min_ctrl=186.5, max_ctrl=191.5),
+    'A50':     dict(min=153,   obj=160.2, max=167.4, min_ctrl=156.6, max_ctrl=163.8),
+    'A46':     dict(min=141,   obj=152.4, max=163.9, min_ctrl=146.7, max_ctrl=158.2),
+    'G46':     dict(min=141,   obj=148.8, max=156.6, min_ctrl=144.9, max_ctrl=152.7),
+    'G40':     dict(min=123,   obj=132.4, max=141.8, min_ctrl=127.7, max_ctrl=137.1),
+    'G36':     dict(min=110,   obj=120.1, max=130.2, min_ctrl=115.0, max_ctrl=125.1),
+    'G33':     dict(min=101,   obj=113.6, max=126.2, min_ctrl=107.3, max_ctrl=119.9),
+    'UL90':    dict(min=275,   obj=328,   max=381,   min_ctrl=301.5, max_ctrl=354.5),
+    'UL60':    dict(min=184,   obj=210.4, max=236.8, min_ctrl=197.2, max_ctrl=223.6),
+    'UL40':    dict(min=123,   obj=133.8, max=144.6, min_ctrl=131.2, max_ctrl=136.5),
+    'UL30':    dict(min=92,    obj=116.6, max=141.2, min_ctrl=104.3, max_ctrl=128.9),
+    'AUT_G125':dict(min=382.0, obj=410.3, max=439.8, min_ctrl=395.8, max_ctrl=416.3),
+    'AUT_G50': dict(min=153.0, obj=181.5, max=200.0, min_ctrl=167.0, max_ctrl=187.5),
+    'AUT_G60': dict(min=184.0, obj=212.0, max=240.0, min_ctrl=197.5, max_ctrl=218.0),
+    'AUT_G65': dict(min=199.0, obj=227.3, max=272.0, min_ctrl=212.8, max_ctrl=233.3),
+    'AUT_G70': dict(min=214.0, obj=242.5, max=272.0, min_ctrl=228.0, max_ctrl=248.5),
+    'G120':    dict(min=367,   obj=394.2, max=421.4, min_ctrl=380.6, max_ctrl=407.8),
+    'A36':     dict(min=110,   obj=118.0, max=126.0, min_ctrl=114.0, max_ctrl=122.0),
+    'A30':     dict(min=92,    obj=102.8, max=113.6, min_ctrl=97.4,  max_ctrl=108.2),
+    'G90':     dict(min=275,   obj=289,   max=303,   min_ctrl=282,   max_ctrl=296),
+    'G60':     dict(min=184,   obj=195.4, max=206.8, min_ctrl=189.7, max_ctrl=201.1),
+    'AUT_G46': dict(min=141.0, obj=152.4, max=163.8, min_ctrl=146.7, max_ctrl=158.1),
+    'AUT_G30': dict(min=92.0,  obj=111.5, max=120.0, min_ctrl=101.5, max_ctrl=117.5),
+    'A40':     dict(min=123,   obj=131.7, max=140.4, min_ctrl=127.4, max_ctrl=136.1),
+    'A33':     dict(min=101,   obj=115.6, max=130.3, min_ctrl=108.3, max_ctrl=123.0),
+    'G70':     dict(min=214,   obj=225.2, max=236.5, min_ctrl=219.6, max_ctrl=230.8),
+    'G50':     dict(min=153,   obj=161.3, max=169.6, min_ctrl=157.2, max_ctrl=165.5),
+    'G30':     dict(min=92,    obj=111.7, max=131.4, min_ctrl=101.9, max_ctrl=121.6),
+    'AUT_G33': dict(min=101.0, obj=129.7, max=140.0, min_ctrl=115.2, max_ctrl=135.7),
+    'AUT_G90': dict(min=275.0, obj=294.5, max=304.8, min_ctrl=284.5, max_ctrl=300.5),
+}
+
+def detectar_capa(nombre_archivo):
+    """Detecta la capa del nombre del archivo."""
+    nombre = nombre_archivo.upper()
+    # Ordenar por longitud descendente para evitar que G4 coincida antes que G40
+    for capa in sorted(CAPAS.keys(), key=len, reverse=True):
+        if capa.upper() in nombre:
+            return capa
+    return None
+
+def clasificar_nivel(val, lim):
+    """Clasifica un valor en OK/Aviso bajo/Aviso alto/Paro alto/Paro bajo."""
+    if val < lim['min']:
+        return 'Paro bajo'
+    elif val < lim['min_ctrl']:
+        return 'Aviso bajo'
+    elif val <= lim['max_ctrl']:
+        return 'OK'
+    elif val <= lim['max']:
+        return 'Aviso alto'
+    else:
+        return 'Paro alto'
 
 # ══════════════════════════════════════
 # HEADER
@@ -59,7 +111,7 @@ st.markdown('<p class="main-title">🔬 Análisis de Defecto Lomo</p>', unsafe_a
 st.markdown('<p class="sub-title">Galvanizado Ternium · Sube los archivos del rollo y genera el reporte automáticamente</p>', unsafe_allow_html=True)
 
 # ══════════════════════════════════════
-# SIDEBAR — CARGA DE ARCHIVOS
+# SIDEBAR
 # ══════════════════════════════════════
 with st.sidebar:
     st.markdown("## 📂 Archivos del rollo")
@@ -75,13 +127,31 @@ with st.sidebar:
 
     st.markdown("---")
     ancho_galv = st.number_input("Ancho galvanizada (mm)", value=1483, step=1,
-                                  help="Ancho del rollo galvanizado. Ajusta si difiere.")
+                                  help="Ancho del rollo galvanizado.")
+
+    st.markdown("---")
+    st.markdown("**Capa de recubrimiento**")
+    capa_auto = None
+    if f_ts is not None:
+        capa_auto = detectar_capa(f_ts.name)
+    capa_sel = st.selectbox(
+        "Capa (para límites)",
+        options=['— Seleccionar —'] + sorted(CAPAS.keys()),
+        index=0 if capa_auto is None else (sorted(CAPAS.keys()).index(capa_auto) + 1
+                                           if capa_auto in CAPAS else 0),
+        help="Se detecta automáticamente del nombre del archivo."
+    )
+    if capa_auto and capa_sel == '— Seleccionar —':
+        st.info(f"Detectada automáticamente: **{capa_auto}**")
+    elif capa_auto:
+        st.success(f"Detectada: **{capa_auto}**")
+
     st.markdown("---")
     st.markdown("**ℹ️ Convención de lados**")
     st.markdown("- Operador MC4 = Motor GLV\n- Motor MC4 = Operador GLV\n- El rollo se enrolla en sentido inverso")
 
 # ══════════════════════════════════════
-# FUNCIONES DE LECTURA
+# FUNCIONES
 # ══════════════════════════════════════
 @st.cache_data
 def leer_pd200(archivo, ancho):
@@ -111,6 +181,21 @@ def style_ax(ax, title):
     ax.spines[['left','bottom']].set_color('#DDE1E7')
     ax.grid(color='#EEEFF2', lw=0.5)
 
+def racha_mas_larga(serie_bool):
+    """Devuelve (inicio_idx, fin_idx) de la racha True más larga."""
+    max_len, max_start = 0, 0
+    cur_len, cur_start = 0, 0
+    for i, v in enumerate(serie_bool):
+        if v:
+            if cur_len == 0:
+                cur_start = i
+            cur_len += 1
+            if cur_len > max_len:
+                max_len, max_start = cur_len, cur_start
+        else:
+            cur_len = 0
+    return max_start, max_start + max_len - 1, max_len
+
 # ══════════════════════════════════════
 # LÓGICA PRINCIPAL
 # ══════════════════════════════════════
@@ -132,16 +217,21 @@ if f_pm400 is None or f_ts is None:
         """)
     st.stop()
 
-# Leer archivos obligatorios
+# Leer archivos
 pm400 = pd.read_csv(f_pm400)
 ts    = pd.read_csv(f_ts)
 
-# Detectar ID del rollo desde el nombre del archivo
 nombre_rollo = f_ts.name.replace('Curvas - ', '').replace('PG100 triple spot.csv', '').strip()
 if not nombre_rollo:
     nombre_rollo = "Rollo"
 
-# ── Métricas ──────────────────────────────────────────────
+# Determinar capa activa
+capa_activa = capa_auto if (capa_sel == '— Seleccionar —' and capa_auto) else (
+    capa_sel if capa_sel != '— Seleccionar —' else None
+)
+lim = CAPAS.get(capa_activa) if capa_activa else None
+
+# ── Métricas base ──────────────────────────────────────────
 ts_motor    = ts['TRIPLE SPOT LADO MOTOR'].mean()
 ts_centro   = ts['TRIPLE SPOT CENTRO LINEA'].mean()
 ts_operador = ts['TRIPLE SPOT LADO OPERADOR'].mean()
@@ -158,10 +248,19 @@ des_punta  = (ts.loc[punta_m,  'TRIPLE SPOT LADO MOTOR'] - ts.loc[punta_m,  'TRI
 des_cuerpo = (ts.loc[cuerpo_m, 'TRIPLE SPOT LADO MOTOR'] - ts.loc[cuerpo_m, 'TRIPLE SPOT LADO OPERADOR']).mean()
 des_cola   = (ts.loc[cola_m,   'TRIPLE SPOT LADO MOTOR'] - ts.loc[cola_m,   'TRIPLE SPOT LADO OPERADOR']).mean()
 
-# ── Encabezado del reporte ────────────────────────────────
-st.markdown(f'<p class="section-hdr">Reporte: {nombre_rollo}</p>', unsafe_allow_html=True)
+desbal_serie = ts['TRIPLE SPOT LADO MOTOR'] - ts['TRIPLE SPOT LADO OPERADOR']
 
-# KPIs
+# Crown = Centro - (Motor+Operador)/2
+crown_serie = ts['TRIPLE SPOT CENTRO LINEA'] - (ts['TRIPLE SPOT LADO MOTOR'] + ts['TRIPLE SPOT LADO OPERADOR']) / 2
+
+# Acumulado
+acumulado = desbal_serie.cumsum()
+
+# ── Encabezado ────────────────────────────────────────────
+capa_txt = f" · Capa: {capa_activa}" if capa_activa else ""
+st.markdown(f'<p class="section-hdr">Reporte: {nombre_rollo}{capa_txt}</p>', unsafe_allow_html=True)
+
+# ── KPIs ──────────────────────────────────────────────────
 k1, k2, k3, k4, k5 = st.columns(5)
 def kpi(col, label, valor, color="#1D3557"):
     col.markdown(f"""
@@ -170,19 +269,17 @@ def kpi(col, label, valor, color="#1D3557"):
         <p class="kpi-lbl">{label}</p>
     </div>""", unsafe_allow_html=True)
 
-kpi(k1, "Zinc Motor",         f"{ts_motor:.1f} g/m²",    ROJO)
-kpi(k2, "Zinc Centro",        f"{ts_centro:.1f} g/m²",   AZUL)
-kpi(k3, "Zinc Operador",      f"{ts_operador:.1f} g/m²", VERDE)
-kpi(k4, "Desbalance M−Op",    f"+{desbalance:.1f} g/m²", ROJO if desbalance > 7 else VERDE)
-kpi(k5, "Largo bobina",       f"{largo_total:.0f} m",    GRIS)
+kpi(k1, "Zinc Motor",      f"{ts_motor:.1f} g/m²",    ROJO)
+kpi(k2, "Zinc Centro",     f"{ts_centro:.1f} g/m²",   AZUL)
+kpi(k3, "Zinc Operador",   f"{ts_operador:.1f} g/m²", VERDE)
+kpi(k4, "Desbalance M−Op", f"+{desbalance:.1f} g/m²", ROJO if desbalance > 7 else VERDE)
+kpi(k5, "Largo bobina",    f"{largo_total:.0f} m",    GRIS)
 
 st.markdown("---")
 
 # ══════════════════════════════════════
-# GRÁFICAS
+# SECCIÓN 1: Perfil caliente + zinc longitudinal
 # ══════════════════════════════════════
-
-# ── Fila 1: PM400 + Triple spot longitudinal ──────────────
 st.markdown('<p class="section-hdr">Perfil caliente y zinc longitudinal</p>', unsafe_allow_html=True)
 col_g1, col_g2 = st.columns(2)
 
@@ -230,62 +327,221 @@ with col_g2:
     st.pyplot(fig2, use_container_width=True)
     plt.close(fig2)
 
-# ── Fila 2: Desbalance longitudinal + barras por zona ─────
+# ══════════════════════════════════════
+# SECCIÓN 2: Desbalance Motor − Operador
+# ══════════════════════════════════════
 st.markdown('<p class="section-hdr">Desbalance Motor − Operador</p>', unsafe_allow_html=True)
 col_g3, col_g4 = st.columns(2)
 
 with col_g3:
     fig3, ax3 = plt.subplots(figsize=(7, 4), facecolor=BG)
-    desbal = ts['TRIPLE SPOT LADO MOTOR'] - ts['TRIPLE SPOT LADO OPERADOR']
-    ax3.fill_between(ts['x'], desbal, 0, where=(desbal > 0), alpha=0.22, color=ROJO, label='Motor > Op')
-    ax3.fill_between(ts['x'], desbal, 0, where=(desbal < 0), alpha=0.22, color=VERDE, label='Op > Motor')
-    ax3.plot(ts['x'], desbal, color=ROJO, lw=1.3)
+    # Racha más larga donde Motor > Operador
+    racha_bool = desbal_serie > 0
+    r_ini, r_fin, r_len = racha_mas_larga(racha_bool.values)
+    x_arr = ts['x'].values
+    ax3.fill_between(ts['x'], desbal_serie, 0, where=(desbal_serie > 0), alpha=0.22, color=ROJO, label='Motor > Op')
+    ax3.fill_between(ts['x'], desbal_serie, 0, where=(desbal_serie < 0), alpha=0.22, color=VERDE, label='Op > Motor')
+    ax3.plot(ts['x'], desbal_serie, color=ROJO, lw=1.3)
     ax3.axhline(0,          color=AZUL, lw=1.0, alpha=0.5)
-    ax3.axhline(desbalance, color=ROJO, lw=1.0, ls='--', alpha=0.7, label=f'Prom +{desbalance:.1f} g/m²')
+    ax3.axhline(desbalance, color=ROJO, lw=1.0, ls='--', alpha=0.7, label=f'Prom {desbalance:+.1f} g/m²')
+    # Marcar racha más larga
+    if r_len > 0:
+        x_ini_r = x_arr[r_ini]
+        x_fin_r = x_arr[min(r_fin, len(x_arr)-1)]
+        ax3.axvspan(x_ini_r, x_fin_r, alpha=0.18, color='#FF006E',
+                    label=f'Racha más larga: {x_fin_r - x_ini_r:.0f} m')
     ax3.axvspan(0,     p_lim,       alpha=0.06, color=AMBAR)
     ax3.axvspan(c_lim, largo_total, alpha=0.06, color='#FB8500')
     ax3.set_xlabel('Largo de la bobina (m)', fontsize=8, color=GRIS)
     ax3.set_ylabel('Desbalance Motor − Op (g/m²)', fontsize=8, color=GRIS)
     style_ax(ax3, 'Desbalance Motor − Operador (causa del lomo)')
-    ax3.legend(fontsize=8, loc='upper right', framealpha=0.85)
+    ax3.legend(fontsize=7.5, loc='upper right', framealpha=0.85)
     fig3.tight_layout()
     st.pyplot(fig3, use_container_width=True)
     plt.close(fig3)
 
 with col_g4:
+    # Barras promedio por lado (perfil del ancho)
     fig4, ax4 = plt.subplots(figsize=(7, 4), facecolor=BG)
-    zonas = ['Punta\n(0–15%)', 'Cuerpo\n(15–85%)', 'Cola\n(85–100%)']
-    vals  = [des_punta, des_cuerpo, des_cola]
-    colores_barra = [AMBAR, AZUL, '#FB8500']
-    bars = ax4.bar(zonas, vals, color=colores_barra, width=0.5, edgecolor='white', lw=1.2)
-    for bar, v in zip(bars, vals):
-        prefix = '+' if v >= 0 else ''
-        ax4.text(bar.get_x() + bar.get_width()/2,
-                 (bar.get_height() if v >= 0 else 0) + abs(max(vals))*0.03,
-                 f'{prefix}{v:.1f}', ha='center', va='bottom',
-                 fontsize=11, fontweight='bold', color=bar.get_facecolor())
-    ax4.axhline(0, color=GRIS, lw=0.8)
-    ax4.set_ylabel('Desbalance Motor − Op (g/m²)', fontsize=8, color=GRIS)
-    ymax = max(abs(v) for v in vals) * 1.35
-    ax4.set_ylim(-ymax*0.1, ymax)
-    style_ax(ax4, 'Desbalance por zona de la bobina')
+    lados  = ['Izquierdo\n(operador)', 'Centro', 'Derecho\n(motor)']
+    promedios = [ts_operador, ts_centro, ts_motor]
+    colores_b = [VERDE, AZUL, ROJO]
+    bars = ax4.bar(lados, promedios, color=colores_b, width=0.5, edgecolor='white', lw=1.5)
+    for bar, v in zip(bars, promedios):
+        ax4.text(bar.get_x() + bar.get_width()/2, bar.get_height() + max(promedios)*0.01,
+                 f'{v:.1f}', ha='center', va='bottom', fontsize=13, fontweight='bold',
+                 color=bar.get_facecolor())
+    # Líneas de límites si hay capa
+    if lim:
+        ax4.axhline(lim['obj'],      color=AZUL,  lw=1.2, ls='-',  alpha=0.7, label=f"Obj {lim['obj']:.1f}")
+        ax4.axhline(lim['min_ctrl'], color=AMBAR, lw=1.0, ls='--', alpha=0.7, label=f"Min Ctrl {lim['min_ctrl']:.1f}")
+        ax4.axhline(lim['max_ctrl'], color=AMBAR, lw=1.0, ls='--', alpha=0.7, label=f"Max Ctrl {lim['max_ctrl']:.1f}")
+        ax4.legend(fontsize=7, loc='lower right', framealpha=0.85)
+    # Delta entre lados
+    delta = ts_motor - ts_operador
+    ax4.annotate(f'D={delta:+.1f} g/m²', xy=(1, (ts_motor + ts_operador)/2),
+                 fontsize=10, color=ROJO, fontweight='bold', ha='center')
+    ax4.set_ylabel('Zinc promedio (g/m²)', fontsize=8, color=GRIS)
+    ymin = min(promedios) * 0.92
+    ymax = max(promedios) * 1.08
+    ax4.set_ylim(ymin, ymax)
+    style_ax(ax4, 'Perfil promedio del ANCHO')
     ax4.grid(axis='x', visible=False)
     fig4.tight_layout()
     st.pyplot(fig4, use_container_width=True)
     plt.close(fig4)
 
-# ── Fila 3: Opcionales ────────────────────────────────────
+# ══════════════════════════════════════
+# SECCIÓN 3: Acumulado + Crown
+# ══════════════════════════════════════
+st.markdown('<p class="section-hdr">Acumulado y Crown</p>', unsafe_allow_html=True)
+col_g5, col_g6 = st.columns(2)
+
+with col_g5:
+    fig5, ax5 = plt.subplots(figsize=(7, 4), facecolor=BG)
+    acum_final = acumulado.iloc[-1]
+    ax5.fill_between(ts['x'], acumulado, 0,
+                     where=(acumulado >= 0), alpha=0.18, color=ROJO)
+    ax5.fill_between(ts['x'], acumulado, 0,
+                     where=(acumulado < 0), alpha=0.18, color=VERDE)
+    ax5.plot(ts['x'], acumulado, color=ROJO if acum_final > 0 else VERDE,
+             lw=1.5, label=f'Acumulado Der−Izq (Final: {acum_final:+.0f})')
+    ax5.axhline(0, color=AZUL, lw=1.0, alpha=0.6)
+    # Referencias: 25% y 75% del acumulado final como referencia visual
+    ref_vigilar = abs(acum_final) * 0.5 if acum_final != 0 else 10000
+    ax5.axhline( ref_vigilar, color=AMBAR, lw=0.9, ls='--', alpha=0.6, label=f'Ref VIGILAR (+{ref_vigilar:.0f})')
+    ax5.axhline(-ref_vigilar, color=AMBAR, lw=0.9, ls='--', alpha=0.6)
+    ax5.set_xlabel('Metros de rollo', fontsize=8, color=GRIS)
+    ax5.set_ylabel('Acumulado Der−Izq (g/m²)', fontsize=8, color=GRIS)
+    style_ax(ax5, 'Der−Izq ACUMULADO — señal de lomo')
+    ax5.legend(fontsize=7.5, loc='upper right', framealpha=0.85)
+    # Nota explicativa
+    ax5.text(0.02, 0.05,
+             'Si la línea baja consistentemente → desbalance sistemático (lomo)\n'
+             'Si oscila cerca de cero → variación natural del proceso',
+             transform=ax5.transAxes, fontsize=6.5, color=GRIS,
+             verticalalignment='bottom',
+             bbox=dict(boxstyle='round,pad=0.3', facecolor='white', alpha=0.7))
+    fig5.tight_layout()
+    st.pyplot(fig5, use_container_width=True)
+    plt.close(fig5)
+
+with col_g6:
+    fig6, ax6 = plt.subplots(figsize=(7, 4), facecolor=BG)
+    crown_prom = crown_serie.mean()
+    # Área corona (crown < 0 = concavidad hacia centro)
+    ax6.fill_between(ts['x'], crown_serie, 0,
+                     where=(crown_serie < 0), alpha=0.15, color='#8338EC', label='corona (−)')
+    ax6.fill_between(ts['x'], crown_serie, 0,
+                     where=(crown_serie >= 0), alpha=0.15, color=AMBAR, label='build-up (+)')
+    ax6.plot(ts['x'], crown_serie, color='#8338EC', lw=1.3,
+             label=f'Crown suavizado (×30)')
+    # Suavizado móvil
+    crown_smooth = crown_serie.rolling(30, center=True, min_periods=1).mean()
+    ax6.plot(ts['x'], crown_smooth, color=AZUL, lw=2.0, ls='-', alpha=0.8)
+    ax6.axhline(0, color=GRIS, lw=1.0, alpha=0.5)
+    ax6.axhline(crown_prom, color='#8338EC', lw=1.0, ls='--', alpha=0.7,
+                label=f'Prom {crown_prom:+.1f} g/m²')
+    ax6.set_xlabel('Metros', fontsize=8, color=GRIS)
+    ax6.set_ylabel('Crown (g/m²)', fontsize=8, color=GRIS)
+    style_ax(ax6, 'Crown = Centro − (Izq+Der)/2  · corona / build-up')
+    ax6.legend(fontsize=7.5, loc='upper right', framealpha=0.85)
+    fig6.tight_layout()
+    st.pyplot(fig6, use_container_width=True)
+    plt.close(fig6)
+
+# ══════════════════════════════════════
+# SECCIÓN 4: Nivel de capa + Distribución
+# ══════════════════════════════════════
+st.markdown('<p class="section-hdr">Nivel de capa a lo largo del rollo</p>', unsafe_allow_html=True)
+
+# Zinc total = promedio de los 3 sensores
+ts['zinc_total'] = (ts['TRIPLE SPOT LADO MOTOR'] + ts['TRIPLE SPOT CENTRO LINEA'] + ts['TRIPLE SPOT LADO OPERADOR']) / 3
+
+col_g7, col_g8 = st.columns(2)
+
+with col_g7:
+    fig7, ax7 = plt.subplots(figsize=(7, 4), facecolor=BG)
+    ax7.plot(ts['x'], ts['zinc_total'], color=AZUL, lw=1.2, alpha=0.85, label='Zinc total (prom 3 lados)')
+
+    if lim:
+        # Bandas de colores por nivel
+        ymin_plot = min(ts['zinc_total'].min(), lim['min']) * 0.97
+        ymax_plot = max(ts['zinc_total'].max(), lim['max']) * 1.03
+        ax7.axhspan(lim['max'],      ymax_plot,       alpha=0.10, color=ROJO,  label='Paro alto')
+        ax7.axhspan(lim['max_ctrl'], lim['max'],      alpha=0.10, color=AMBAR, label='Aviso alto')
+        ax7.axhspan(lim['min_ctrl'], lim['max_ctrl'], alpha=0.07, color=VERDE, label='OK')
+        ax7.axhspan(lim['min'],      lim['min_ctrl'], alpha=0.10, color=AMBAR)
+        ax7.axhspan(ymin_plot,       lim['min'],      alpha=0.10, color=ROJO)
+        ax7.axhline(lim['obj'],      color=AZUL,  lw=1.2, ls='-',  alpha=0.6, label=f"Obj {lim['obj']:.1f}")
+        ax7.axhline(lim['min'],      color=ROJO,  lw=0.9, ls='--', alpha=0.7, label=f"Min {lim['min']:.1f}")
+        ax7.axhline(lim['max'],      color=ROJO,  lw=0.9, ls='--', alpha=0.7, label=f"Max {lim['max']:.1f}")
+        ax7.set_ylim(ymin_plot, ymax_plot)
+
+    ax7.axvspan(0,     p_lim,       alpha=0.06, color=AMBAR)
+    ax7.axvspan(c_lim, largo_total, alpha=0.06, color='#FB8500')
+    ax7.set_xlabel('Metros de rollo', fontsize=8, color=GRIS)
+    ax7.set_ylabel('Zinc total (g/m²)', fontsize=8, color=GRIS)
+    capa_lbl = f" [{capa_activa}]" if capa_activa else " [sin capa seleccionada]"
+    style_ax(ax7, f'Nivel de capa a lo largo del rollo{capa_lbl}')
+    ax7.legend(fontsize=7, loc='upper right', framealpha=0.85, ncol=2)
+    fig7.tight_layout()
+    st.pyplot(fig7, use_container_width=True)
+    plt.close(fig7)
+
+with col_g8:
+    fig8, ax8 = plt.subplots(figsize=(7, 4), facecolor=BG)
+
+    if lim:
+        # Clasificar cada lectura
+        niveles_orden = ['OK', 'Aviso bajo', 'Aviso alto', 'Paro bajo', 'Paro alto']
+        colores_nivel = {'OK': VERDE, 'Aviso bajo': AMBAR, 'Aviso alto': '#FB8500',
+                         'Paro bajo': ROJO, 'Paro alto': '#7B0000'}
+        clasificaciones = ts['zinc_total'].apply(lambda v: clasificar_nivel(v, lim))
+        conteo = clasificaciones.value_counts()
+        total  = len(clasificaciones)
+
+        etiquetas, tamanios, colores_pie = [], [], []
+        for nv in niveles_orden:
+            if nv in conteo:
+                cnt = conteo[nv]
+                etiquetas.append(f'{nv}\n{cnt} ({cnt/total*100:.0f}%)')
+                tamanios.append(cnt)
+                colores_pie.append(colores_nivel[nv])
+
+        wedges, texts = ax8.pie(tamanios, labels=etiquetas, colors=colores_pie,
+                                 startangle=90, wedgeprops=dict(edgecolor='white', linewidth=1.5))
+        for t in texts:
+            t.set_fontsize(8)
+        ax8.set_title(f'Distribución de lecturas\n(nivel de capa · {capa_activa})',
+                      fontsize=9.5, fontweight='bold', color=AZUL, pad=6)
+    else:
+        ax8.text(0.5, 0.5,
+                 'Selecciona la capa\nen el panel izquierdo\npara ver la distribución',
+                 ha='center', va='center', fontsize=11, color=GRIS,
+                 transform=ax8.transAxes)
+        ax8.set_title('Distribución de lecturas (sin capa seleccionada)',
+                      fontsize=9.5, fontweight='bold', color=AZUL, pad=6)
+        ax8.axis('off')
+
+    fig8.tight_layout()
+    st.pyplot(fig8, use_container_width=True)
+    plt.close(fig8)
+
+# ══════════════════════════════════════
+# SECCIÓN 5: Opcionales (recubrimiento + PD200)
+# ══════════════════════════════════════
 tiene_rec   = f_rec   is not None
 tiene_pd200 = f_pd200 is not None
 
 if tiene_rec or tiene_pd200:
     st.markdown('<p class="section-hdr">Perfil de recubrimiento y espesor frío</p>', unsafe_allow_html=True)
-    col_g5, col_g6 = st.columns(2)
+    col_opt1, col_opt2 = st.columns(2)
 
 if tiene_rec:
     rec = pd.read_csv(f_rec)
-    with col_g5:
-        fig5, ax5 = plt.subplots(figsize=(7, 4), facecolor=BG)
+    with col_opt1:
+        fig_r, ax_r = plt.subplots(figsize=(7, 4), facecolor=BG)
         x_pct = rec['x']
         for zona, col_z, nombre in [
             ('PUNTA', AMBAR, 'Punta'),
@@ -295,44 +551,43 @@ if tiene_rec:
             sup_col = f'CURVA PERFIL {zona} SUPERIOR'
             inf_col = f'CURVA PERFIL {zona} INFERIOR'
             if sup_col in rec.columns:
-                ax5.plot(x_pct, rec[sup_col], color=col_z, lw=1.2, ls='-',  label=f'{nombre} Sup')
-                ax5.plot(x_pct, rec[inf_col], color=col_z, lw=1.2, ls='--', label=f'{nombre} Inf')
-                ax5.fill_between(x_pct, rec[sup_col], rec[inf_col], alpha=0.07, color=col_z)
-        ax5.set_xlabel('Ancho (% · 0=Operador, 100=Motor)', fontsize=8, color=GRIS)
-        ax5.set_ylabel('Zinc (g/m²)', fontsize=8, color=GRIS)
-        style_ax(ax5, 'Perfil recubrimiento Superior vs Inferior por zona')
-        ax5.legend(fontsize=6.5, ncol=3, loc='lower center', framealpha=0.85, bbox_to_anchor=(0.5,-0.35))
-        fig5.tight_layout()
-        st.pyplot(fig5, use_container_width=True)
-        plt.close(fig5)
+                ax_r.plot(x_pct, rec[sup_col], color=col_z, lw=1.2, ls='-',  label=f'{nombre} Sup')
+                ax_r.plot(x_pct, rec[inf_col], color=col_z, lw=1.2, ls='--', label=f'{nombre} Inf')
+                ax_r.fill_between(x_pct, rec[sup_col], rec[inf_col], alpha=0.07, color=col_z)
+        ax_r.set_xlabel('Ancho (% · 0=Operador, 100=Motor)', fontsize=8, color=GRIS)
+        ax_r.set_ylabel('Zinc (g/m²)', fontsize=8, color=GRIS)
+        style_ax(ax_r, 'Perfil recubrimiento Superior vs Inferior por zona')
+        ax_r.legend(fontsize=6.5, ncol=3, loc='lower center', framealpha=0.85, bbox_to_anchor=(0.5,-0.35))
+        fig_r.tight_layout()
+        st.pyplot(fig_r, use_container_width=True)
+        plt.close(fig_r)
 
 if tiene_pd200:
     pd200 = leer_pd200(f_pd200, ancho_galv)
-    with (col_g6 if tiene_rec else col_g5):
-        fig6, ax6 = plt.subplots(figsize=(7, 4), facecolor=BG)
-        ax6.plot(pd200['Pos_mm'], pd200['Galv_mm']*1000,  color=AZUL,  lw=1.4, label='Galvanizada (µm)')
-        ax6.plot(pd200['Pos_mm'], pd200['Decap_mm']*1000, color=AMBAR, lw=1.4, ls='--', label='Decapada (µm)')
-        ax6.fill_between(pd200['Pos_mm'], pd200['Galv_mm']*1000, pd200['Decap_mm']*1000,
+    with (col_opt2 if tiene_rec else col_opt1):
+        fig_p, ax_p = plt.subplots(figsize=(7, 4), facecolor=BG)
+        ax_p.plot(pd200['Pos_mm'], pd200['Galv_mm']*1000,  color=AZUL,  lw=1.4, label='Galvanizada (µm)')
+        ax_p.plot(pd200['Pos_mm'], pd200['Decap_mm']*1000, color=AMBAR, lw=1.4, ls='--', label='Decapada (µm)')
+        ax_p.fill_between(pd200['Pos_mm'], pd200['Galv_mm']*1000, pd200['Decap_mm']*1000,
                          alpha=0.15, color=ROJO, label='Capa de zinc')
-        ax6.axvspan(0,              80,        alpha=0.08, color=ROJO)
-        ax6.axvspan(ancho_galv-80, ancho_galv, alpha=0.08, color=ROJO)
+        ax_p.axvspan(0,              80,        alpha=0.08, color=ROJO)
+        ax_p.axvspan(ancho_galv-80, ancho_galv, alpha=0.08, color=ROJO)
         y_top = pd200['Galv_mm'].max() * 1000
-        ax6.text(40,          y_top, 'Op',    ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
-        ax6.text(ancho_galv-40, y_top, 'Motor', ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
-        ax6.set_xlabel('Posición transversal (mm · desde borde Op)', fontsize=8, color=GRIS)
-        ax6.set_ylabel('Espesor (µm)', fontsize=8, color=GRIS)
-        style_ax(ax6, 'Perfil frío PD200 — Galvanizada vs Decapada')
-        ax6.legend(fontsize=7.5, loc='lower center', framealpha=0.85)
-        fig6.tight_layout()
-        st.pyplot(fig6, use_container_width=True)
-        plt.close(fig6)
+        ax_p.text(40,          y_top, 'Op',    ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
+        ax_p.text(ancho_galv-40, y_top, 'Motor', ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
+        ax_p.set_xlabel('Posición transversal (mm · desde borde Op)', fontsize=8, color=GRIS)
+        ax_p.set_ylabel('Espesor (µm)', fontsize=8, color=GRIS)
+        style_ax(ax_p, 'Perfil frío PD200 — Galvanizada vs Decapada')
+        ax_p.legend(fontsize=7.5, loc='lower center', framealpha=0.85)
+        fig_p.tight_layout()
+        st.pyplot(fig_p, use_container_width=True)
+        plt.close(fig_p)
 
 # ══════════════════════════════════════
-# TABLA RESUMEN NUMÉRICO
+# TABLA RESUMEN
 # ══════════════════════════════════════
 st.markdown('<p class="section-hdr">Resumen numérico</p>', unsafe_allow_html=True)
 
-# ── Promedio por lado (toda la bobina) ───────────────────
 st.markdown("**Promedio zinc por lado — bobina completa**")
 col_lado1, col_lado2, col_lado3, col_lado4 = st.columns(4)
 def kpi_lado(col, label, valor, color="#1D3557"):
@@ -342,14 +597,13 @@ def kpi_lado(col, label, valor, color="#1D3557"):
         <p class="kpi-lbl">{label}</p>
     </div>""", unsafe_allow_html=True)
 
-kpi_lado(col_lado1, "Promedio Motor",    f"{ts_motor:.2f} g/m²",             ROJO)
-kpi_lado(col_lado2, "Promedio Centro",   f"{ts_centro:.2f} g/m²",            AZUL)
-kpi_lado(col_lado3, "Promedio Operador", f"{ts_operador:.2f} g/m²",          VERDE)
-kpi_lado(col_lado4, "Desbalance M−Op",  f"{desbalance:+.2f} g/m²",          ROJO if desbalance > 0 else VERDE)
+kpi_lado(col_lado1, "Promedio Motor",    f"{ts_motor:.2f} g/m²",    ROJO)
+kpi_lado(col_lado2, "Promedio Centro",   f"{ts_centro:.2f} g/m²",   AZUL)
+kpi_lado(col_lado3, "Promedio Operador", f"{ts_operador:.2f} g/m²", VERDE)
+kpi_lado(col_lado4, "Desbalance M−Op",  f"{desbalance:+.2f} g/m²", ROJO if desbalance > 0 else VERDE)
 
 st.markdown("<br>", unsafe_allow_html=True)
 
-# ── Tabla por zona ────────────────────────────────────────
 st.markdown("**Detalle por zona**")
 resumen = pd.DataFrame({
     'Zona':            ['Punta (0–15%)', 'Cuerpo (15–85%)', 'Cola (85–100%)', '📌 TOTAL bobina'],
@@ -381,115 +635,6 @@ st.dataframe(
     }),
     use_container_width=True, hide_index=True
 )
-
-# ══════════════════════════════════════
-# BOTÓN: DESCARGAR REPORTE COMPLETO
-# ══════════════════════════════════════
-st.markdown('<p class="section-hdr">Exportar reporte</p>', unsafe_allow_html=True)
-
-if st.button("📥 Generar imagen del reporte completo (PNG)"):
-    # Replicar el reporte de 6 gráficas en una sola imagen
-    fig_rep = plt.figure(figsize=(18, 20), facecolor=BG)
-    fig_rep.suptitle(f'REPORTE LOMO — {nombre_rollo}\n{dx_texto}',
-                     fontsize=14, fontweight='bold', color=AZUL, y=0.99)
-
-    gs_rep = gridspec.GridSpec(3, 2, figure=fig_rep,
-                               top=0.95, bottom=0.04,
-                               left=0.07, right=0.97,
-                               hspace=0.50, wspace=0.30)
-
-    # G1
-    a1 = fig_rep.add_subplot(gs_rep[0, 0])
-    a1r = a1.twinx()
-    a1.plot(pm400['x'], pm400['PERFIL PROMEDIO 1ER TERCIO'], color='#3A86FF', lw=1.1, label='1er T', alpha=0.8)
-    a1.plot(pm400['x'], pm400['PERFIL PROMEDIO 2DO TERCIO'], color=AMBAR,     lw=1.1, label='2do T', alpha=0.8)
-    a1.plot(pm400['x'], pm400['PERFIL PROMEDIO 3ER TERCIO'], color=VERDE,     lw=1.1, label='3er T', alpha=0.8)
-    a1.plot(pm400['x'], pm400['PERFIL_ESPESOR'],             color=AZUL,      lw=1.6, ls='--', label='Prom')
-    a1.set_xlim(1540, 0)
-    for xi, yi, lbl in [(1450, ts_motor,'M'), (750, ts_centro,'C'), (50, ts_operador,'O')]:
-        a1r.scatter(xi, yi, color=ROJO if lbl=='M' else (AZUL if lbl=='C' else VERDE), s=70, zorder=5)
-        a1r.annotate(f'{lbl}:{yi:.0f}', (xi, yi), xytext=(-22, 4), textcoords='offset points', fontsize=7, color=GRIS)
-    a1r.tick_params(labelsize=7, colors=GRIS); a1r.spines['top'].set_visible(False)
-    style_ax(a1, 'G1 · PM400 + Zinc triple spot'); a1.legend(fontsize=6.5, ncol=2, loc='lower center', framealpha=0.8)
-    a1.set_xlabel('← Motor GLV   Ancho (mm)   Op GLV →', fontsize=7.5, color=GRIS)
-
-    # G2
-    a2 = fig_rep.add_subplot(gs_rep[0, 1])
-    a2.plot(ts['x'], ts['TRIPLE SPOT LADO MOTOR'],    color=ROJO,  lw=1.2, label=f'Motor {ts_motor:.1f}')
-    a2.plot(ts['x'], ts['TRIPLE SPOT CENTRO LINEA'],  color=AZUL,  lw=1.2, label=f'Centro {ts_centro:.1f}')
-    a2.plot(ts['x'], ts['TRIPLE SPOT LADO OPERADOR'], color=VERDE, lw=1.2, label=f'Op {ts_operador:.1f}')
-    a2.axvspan(0, p_lim, alpha=0.07, color=AMBAR); a2.axvspan(c_lim, largo_total, alpha=0.07, color='#FB8500')
-    style_ax(a2, 'G2 · Triple spot longitudinal'); a2.legend(fontsize=7.5, loc='upper right', framealpha=0.85)
-    a2.set_xlabel('Largo (m)', fontsize=7.5, color=GRIS); a2.set_ylabel('Zinc (g/m²)', fontsize=7.5, color=GRIS)
-
-    # G3
-    a3 = fig_rep.add_subplot(gs_rep[1, 0])
-    db = ts['TRIPLE SPOT LADO MOTOR'] - ts['TRIPLE SPOT LADO OPERADOR']
-    a3.fill_between(ts['x'], db, 0, where=(db>0), alpha=0.2, color=ROJO, label='Motor > Op')
-    a3.fill_between(ts['x'], db, 0, where=(db<0), alpha=0.2, color=VERDE, label='Op > Motor')
-    a3.plot(ts['x'], db, color=ROJO, lw=1.2)
-    a3.axhline(desbalance, color=ROJO, lw=1, ls='--', alpha=0.7, label=f'Prom +{desbalance:.1f}')
-    a3.axvspan(0, p_lim, alpha=0.06, color=AMBAR); a3.axvspan(c_lim, largo_total, alpha=0.06, color='#FB8500')
-    style_ax(a3, 'G3 · Desbalance Motor − Op'); a3.legend(fontsize=7.5, loc='upper right', framealpha=0.85)
-    a3.set_xlabel('Largo (m)', fontsize=7.5, color=GRIS); a3.set_ylabel('g/m²', fontsize=7.5, color=GRIS)
-
-    # G4
-    a4 = fig_rep.add_subplot(gs_rep[1, 1])
-    brs = a4.bar(['Punta\n0–15%','Cuerpo\n15–85%','Cola\n85–100%'],
-                  [des_punta, des_cuerpo, des_cola],
-                  color=[AMBAR, AZUL, '#FB8500'], width=0.5, edgecolor='white')
-    for b, v in zip(brs, [des_punta, des_cuerpo, des_cola]):
-        a4.text(b.get_x()+b.get_width()/2, b.get_height()+0.2, f'+{v:.1f}',
-                ha='center', fontsize=10, fontweight='bold', color=b.get_facecolor())
-    a4.set_ylim(0, max(des_punta, des_cuerpo, des_cola)*1.3)
-    style_ax(a4, 'G4 · Desbalance por zona')
-    a4.grid(axis='x', visible=False); a4.set_ylabel('g/m²', fontsize=7.5, color=GRIS)
-
-    # G5 — recubrimiento (si existe)
-    a5 = fig_rep.add_subplot(gs_rep[2, 0])
-    if tiene_rec:
-        for zona, col_z, nombre in [('PUNTA', AMBAR,'Punta'),('CUERPO',AZUL,'Cuerpo'),('COLA','#FB8500','Cola')]:
-            sup_c = f'CURVA PERFIL {zona} SUPERIOR'; inf_c = f'CURVA PERFIL {zona} INFERIOR'
-            if sup_c in rec.columns:
-                a5.plot(rec['x'], rec[sup_c], color=col_z, lw=1.1, ls='-',  label=f'{nombre} Sup')
-                a5.plot(rec['x'], rec[inf_c], color=col_z, lw=1.1, ls='--', label=f'{nombre} Inf')
-                a5.fill_between(rec['x'], rec[sup_c], rec[inf_c], alpha=0.07, color=col_z)
-        style_ax(a5, 'G5 · Perfil recubrimiento Sup vs Inf')
-        a5.legend(fontsize=6, ncol=3, loc='lower center', framealpha=0.85, bbox_to_anchor=(0.5,-0.32))
-        a5.set_xlabel('Ancho (% · 0=Op, 100=Motor)', fontsize=7.5, color=GRIS)
-    else:
-        a5.text(0.5, 0.5, 'Perfil recubrimiento\nno cargado', ha='center', va='center',
-                fontsize=11, color=GRIS, transform=a5.transAxes)
-        style_ax(a5, 'G5 · Perfil recubrimiento (no disponible)')
-
-    # G6 — PD200 (si existe)
-    a6 = fig_rep.add_subplot(gs_rep[2, 1])
-    if tiene_pd200:
-        a6.plot(pd200['Pos_mm'], pd200['Galv_mm']*1000,  color=AZUL,  lw=1.3, label='Galvanizada')
-        a6.plot(pd200['Pos_mm'], pd200['Decap_mm']*1000, color=AMBAR, lw=1.3, ls='--', label='Decapada')
-        a6.fill_between(pd200['Pos_mm'], pd200['Galv_mm']*1000, pd200['Decap_mm']*1000,
-                        alpha=0.15, color=ROJO, label='Capa zinc')
-        style_ax(a6, 'G6 · PD200 Galv vs Decapada')
-        a6.legend(fontsize=7.5, loc='lower center', framealpha=0.85)
-        a6.set_xlabel('Posición transversal (mm)', fontsize=7.5, color=GRIS)
-        a6.set_ylabel('Espesor (µm)', fontsize=7.5, color=GRIS)
-    else:
-        a6.text(0.5, 0.5, 'PD200\nno cargado', ha='center', va='center',
-                fontsize=11, color=GRIS, transform=a6.transAxes)
-        style_ax(a6, 'G6 · PD200 (no disponible)')
-
-    buf = io.BytesIO()
-    fig_rep.savefig(buf, format='png', dpi=160, bbox_inches='tight', facecolor=BG)
-    buf.seek(0)
-    plt.close(fig_rep)
-
-    st.download_button(
-        label="⬇️ Descargar reporte PNG",
-        data=buf,
-        file_name=f"reporte_lomo_{nombre_rollo}.png",
-        mime="image/png"
-    )
-    st.success("✅ Reporte generado. Haz clic en el botón para descargarlo.")
 
 st.markdown("---")
 st.markdown(
