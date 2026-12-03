@@ -280,38 +280,12 @@ kpi(k5, "Largo bobina",    f"{largo_total:.0f} m",    GRIS)
 st.markdown("---")
 
 # ══════════════════════════════════════
-# SECCIÓN 1: Perfil caliente + zinc longitudinal
+# SECCIÓN 1: Zinc longitudinal (triple spot)
 # ══════════════════════════════════════
-st.markdown('<p class="section-hdr">Perfil caliente y zinc longitudinal</p>', unsafe_allow_html=True)
+st.markdown('<p class="section-hdr">Zinc longitudinal — Triple Spot</p>', unsafe_allow_html=True)
 col_g1, col_g2 = st.columns(2)
 
 with col_g1:
-    fig1, ax1 = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
-    ax1r = ax1.twinx()
-
-    ax1.plot(pm400['x'], pm400['PERFIL PROMEDIO 1ER TERCIO'], color='#3A86FF', lw=1.2, label='1er tercio', alpha=0.85)
-    ax1.plot(pm400['x'], pm400['PERFIL PROMEDIO 2DO TERCIO'], color=AMBAR,     lw=1.2, label='2do tercio', alpha=0.85)
-    ax1.plot(pm400['x'], pm400['PERFIL PROMEDIO 3ER TERCIO'], color=VERDE,     lw=1.2, label='3er tercio', alpha=0.85)
-    ax1.plot(pm400['x'], pm400['PERFIL_ESPESOR'],             color=AZUL,      lw=2.0, ls='--', label='Promedio')
-    ax1.axvline(750, color='#8338EC', lw=1, ls=':', alpha=0.6)
-    ax1.set_xlim(1540, 0)
-
-    for xi, yi, lbl, col_pt in [(1450, ts_motor,'Motor',ROJO), (750, ts_centro,'Centro',AZUL), (50, ts_operador,'Op',VERDE)]:
-        ax1r.scatter(xi, yi, color=col_pt, s=90, zorder=5, edgecolors='white', lw=1.5)
-        ax1r.annotate(f'{lbl}\n{yi:.0f}', (xi, yi), textcoords='offset points',
-                      xytext=(-28, 5), fontsize=7, color=col_pt, fontweight='bold')
-    ax1r.set_ylabel('Zinc promedio (g/m²)', fontsize=8, color=GRIS)
-    ax1r.tick_params(labelsize=7, colors=GRIS)
-    ax1r.spines['top'].set_visible(False)
-    ax1.set_xlabel('← Motor GLV      Ancho (mm)      Operador GLV →', fontsize=8, color=GRIS)
-    ax1.set_ylabel('Perfil espesor relativo (µm)', fontsize=8, color=GRIS)
-    style_ax(ax1, 'Perfil caliente PM400 + Zinc triple spot')
-    ax1.legend(fontsize=7, loc='lower center', ncol=2, framealpha=0.9, edgecolor='#cccccc', fancybox=False)
-    fig1.tight_layout()
-    st.pyplot(fig1, use_container_width=True)
-    plt.close(fig1)
-
-with col_g2:
     fig2, ax2 = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
     sm = 10
     ax2.plot(ts['x'], ts['TRIPLE SPOT LADO OPERADOR'].rolling(sm,center=True,min_periods=1).mean(),
@@ -349,6 +323,34 @@ with col_g2:
     fig2.subplots_adjust(bottom=0.22)
     st.pyplot(fig2, use_container_width=True)
     plt.close(fig2)
+
+with col_g2:
+    fig_nivel_ts, ax_nivel_ts = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
+    ts['zinc_total_tmp'] = (ts['TRIPLE SPOT LADO MOTOR'] + ts['TRIPLE SPOT CENTRO LINEA'] + ts['TRIPLE SPOT LADO OPERADOR']) / 3
+    ax_nivel_ts.plot(ts['x'], ts['zinc_total_tmp'], color=AZUL, lw=1.2, alpha=0.85, zorder=3, label='Zinc total (prom 3 lados)')
+
+    if lim:
+        ymin_tmp = min(ts['zinc_total_tmp'].min(), lim['min']) * 0.97
+        ymax_tmp = max(ts['zinc_total_tmp'].max(), lim['max']) * 1.03
+        ax_nivel_ts.axhspan(lim['max'],      ymax_tmp,              alpha=0.10, color=ROJO,  zorder=0, label='Paro alto')
+        ax_nivel_ts.axhspan(lim['max_ctrl'], lim['max'],            alpha=0.10, color=AMBAR, zorder=0, label='Aviso alto')
+        ax_nivel_ts.axhspan(lim['min_ctrl'], lim['max_ctrl'],       alpha=0.07, color=VERDE, zorder=0, label='OK')
+        ax_nivel_ts.axhspan(lim['min'],      lim['min_ctrl'],       alpha=0.10, color=AMBAR, zorder=0)
+        ax_nivel_ts.axhspan(ymin_tmp,        lim['min'],            alpha=0.10, color=ROJO,  zorder=0)
+        ax_nivel_ts.axhline(lim['obj'], color='#1565c0', lw=1.3, ls='-',  alpha=0.8, zorder=4, label=f"Obj {lim['obj']:.1f}")
+        ax_nivel_ts.axhline(lim['min'], color=ROJO,      lw=1.0, ls='--', alpha=0.7, zorder=4, label=f"Min {lim['min']:.1f}")
+        ax_nivel_ts.axhline(lim['max'], color=ROJO,      lw=1.0, ls='--', alpha=0.7, zorder=4, label=f"Max {lim['max']:.1f}")
+        ax_nivel_ts.set_ylim(ymin_tmp, ymax_tmp)
+
+    add_zona_spans(ax_nivel_ts, largo_total)
+    ax_nivel_ts.set_xlabel('Metros de rollo', fontsize=8, color=GRIS)
+    ax_nivel_ts.set_ylabel('Zinc total (g/m²)', fontsize=8, color=GRIS)
+    capa_lbl_ts = f" [{capa_activa}]" if capa_activa else " [sin capa seleccionada]"
+    style_ax(ax_nivel_ts, f'Nivel de capa a lo largo del rollo{capa_lbl_ts}')
+    ax_nivel_ts.legend(fontsize=7, loc='upper right', framealpha=0.9, edgecolor='#cccccc', fancybox=False, ncol=2)
+    fig_nivel_ts.tight_layout()
+    st.pyplot(fig_nivel_ts, use_container_width=True)
+    plt.close(fig_nivel_ts)
 
 # ══════════════════════════════════════
 # SECCIÓN 2: Desbalance + Perfil promedio ANCHO
@@ -471,43 +473,15 @@ with col_g6:
     plt.close(fig6)
 
 # ══════════════════════════════════════
-# SECCIÓN 4: Nivel de capa + Distribución
+# SECCIÓN 4: Distribución pie (capa) — centrado y chico
 # ══════════════════════════════════════
-st.markdown('<p class="section-hdr">Nivel de capa a lo largo del rollo</p>', unsafe_allow_html=True)
-
 ts['zinc_total'] = (ts['TRIPLE SPOT LADO MOTOR'] + ts['TRIPLE SPOT CENTRO LINEA'] + ts['TRIPLE SPOT LADO OPERADOR']) / 3
 
-col_g7, col_g8 = st.columns(2)
+st.markdown('<p class="section-hdr">Distribución de lecturas por nivel de capa</p>', unsafe_allow_html=True)
+col_pie_l, col_pie_c, col_pie_r = st.columns([1, 2, 1])
 
-with col_g7:
-    fig7, ax7 = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
-    ax7.plot(ts['x'], ts['zinc_total'], color=AZUL, lw=1.2, alpha=0.85, zorder=3, label='Zinc total (prom 3 lados)')
-
-    if lim:
-        ymin_plot = min(ts['zinc_total'].min(), lim['min']) * 0.97
-        ymax_plot = max(ts['zinc_total'].max(), lim['max']) * 1.03
-        ax7.axhspan(lim['max'],      ymax_plot,       alpha=0.10, color=ROJO,  zorder=0, label='Paro alto')
-        ax7.axhspan(lim['max_ctrl'], lim['max'],      alpha=0.10, color=AMBAR, zorder=0, label='Aviso alto')
-        ax7.axhspan(lim['min_ctrl'], lim['max_ctrl'], alpha=0.07, color=VERDE, zorder=0, label='OK')
-        ax7.axhspan(lim['min'],      lim['min_ctrl'], alpha=0.10, color=AMBAR, zorder=0)
-        ax7.axhspan(ymin_plot,       lim['min'],      alpha=0.10, color=ROJO,  zorder=0)
-        ax7.axhline(lim['obj'],      color='#1565c0', lw=1.3, ls='-',  alpha=0.8, zorder=4, label=f"Obj {lim['obj']:.1f}")
-        ax7.axhline(lim['min'],      color=ROJO,      lw=1.0, ls='--', alpha=0.7, zorder=4, label=f"Min {lim['min']:.1f}")
-        ax7.axhline(lim['max'],      color=ROJO,      lw=1.0, ls='--', alpha=0.7, zorder=4, label=f"Max {lim['max']:.1f}")
-        ax7.set_ylim(ymin_plot, ymax_plot)
-
-    add_zona_spans(ax7, largo_total)
-    ax7.set_xlabel('Metros de rollo', fontsize=8, color=GRIS)
-    ax7.set_ylabel('Zinc total (g/m²)', fontsize=8, color=GRIS)
-    capa_lbl = f" [{capa_activa}]" if capa_activa else " [sin capa seleccionada]"
-    style_ax(ax7, f'Nivel de capa a lo largo del rollo{capa_lbl}')
-    ax7.legend(fontsize=7, loc='upper right', framealpha=0.9, edgecolor='#cccccc', fancybox=False, ncol=2)
-    fig7.tight_layout()
-    st.pyplot(fig7, use_container_width=True)
-    plt.close(fig7)
-
-with col_g8:
-    fig8, ax8 = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
+with col_pie_c:
+    fig8, ax8 = plt.subplots(figsize=(4, 3.2), facecolor=BG_FIG)
 
     if lim:
         niveles_orden = ['OK', 'Aviso bajo', 'Aviso alto', 'Paro bajo', 'Paro alto']
@@ -526,18 +500,19 @@ with col_g8:
                 colores_pie.append(colores_nivel[nv])
 
         wedges, texts = ax8.pie(tamanios, labels=etiquetas, colors=colores_pie,
-                                 startangle=90, wedgeprops=dict(edgecolor='white', linewidth=1.8))
+                                 startangle=90, wedgeprops=dict(edgecolor='white', linewidth=1.8),
+                                 radius=0.85)
         for t in texts:
-            t.set_fontsize(8)
-        ax8.set_title(f'Distribución de lecturas\n(nivel de capa · {capa_activa})',
-                      fontsize=9.5, fontweight='bold', color=AZUL, pad=6)
+            t.set_fontsize(7.5)
+        ax8.set_title(f'Distribución de lecturas · {capa_activa}',
+                      fontsize=9, fontweight='bold', color=AZUL, pad=4)
     else:
         ax8.text(0.5, 0.5,
                  'Selecciona la capa\nen el panel izquierdo\npara ver la distribución',
-                 ha='center', va='center', fontsize=11, color=GRIS,
+                 ha='center', va='center', fontsize=10, color=GRIS,
                  transform=ax8.transAxes)
         ax8.set_title('Distribución de lecturas (sin capa seleccionada)',
-                      fontsize=9.5, fontweight='bold', color=AZUL, pad=6)
+                      fontsize=9, fontweight='bold', color=AZUL, pad=4)
         ax8.axis('off')
 
     fig8.tight_layout()
@@ -545,18 +520,49 @@ with col_g8:
     plt.close(fig8)
 
 # ══════════════════════════════════════
-# SECCIÓN 5: Opcionales (recubrimiento + PD200)
+# SECCIÓN 5: Perfiles (caliente + recubrimiento + PD200 frío)
 # ══════════════════════════════════════
 tiene_rec   = f_rec   is not None
 tiene_pd200 = f_pd200 is not None
 
-if tiene_rec or tiene_pd200:
-    st.markdown('<p class="section-hdr">Perfil de recubrimiento y espesor frío</p>', unsafe_allow_html=True)
-    col_opt1, col_opt2 = st.columns(2)
+st.markdown('<p class="section-hdr">Perfiles de espesor y recubrimiento</p>', unsafe_allow_html=True)
 
+# Siempre mostramos PM400 caliente; recubrimiento y PD200 son opcionales al lado
+num_cols = 1 + (1 if tiene_rec else 0) + (1 if tiene_pd200 else 0)
+perfil_cols = st.columns(num_cols)
+
+# ── Perfil caliente PM400 ──────────────────────────────────
+with perfil_cols[0]:
+    fig1, ax1 = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
+    ax1r = ax1.twinx()
+
+    ax1.plot(pm400['x'], pm400['PERFIL PROMEDIO 1ER TERCIO'], color='#3A86FF', lw=1.2, label='1er tercio', alpha=0.85)
+    ax1.plot(pm400['x'], pm400['PERFIL PROMEDIO 2DO TERCIO'], color=AMBAR,     lw=1.2, label='2do tercio', alpha=0.85)
+    ax1.plot(pm400['x'], pm400['PERFIL PROMEDIO 3ER TERCIO'], color=VERDE,     lw=1.2, label='3er tercio', alpha=0.85)
+    ax1.plot(pm400['x'], pm400['PERFIL_ESPESOR'],             color=AZUL,      lw=2.0, ls='--', label='Promedio')
+    ax1.axvline(750, color='#8338EC', lw=1, ls=':', alpha=0.6)
+    ax1.set_xlim(1540, 0)
+
+    for xi, yi, lbl, col_pt in [(1450, ts_motor,'Motor',ROJO), (750, ts_centro,'Centro',AZUL), (50, ts_operador,'Op',VERDE)]:
+        ax1r.scatter(xi, yi, color=col_pt, s=90, zorder=5, edgecolors='white', lw=1.5)
+        ax1r.annotate(f'{lbl}\n{yi:.0f}', (xi, yi), textcoords='offset points',
+                      xytext=(-28, 5), fontsize=7, color=col_pt, fontweight='bold')
+    ax1r.set_ylabel('Zinc promedio (g/m²)', fontsize=8, color=GRIS)
+    ax1r.tick_params(labelsize=7, colors=GRIS)
+    ax1r.spines['top'].set_visible(False)
+    ax1.set_xlabel('← Motor GLV      Ancho (mm)      Operador GLV →', fontsize=8, color=GRIS)
+    ax1.set_ylabel('Perfil espesor relativo (µm)', fontsize=8, color=GRIS)
+    style_ax(ax1, 'Perfil caliente PM400 + Zinc triple spot')
+    ax1.legend(fontsize=7, loc='lower center', ncol=2, framealpha=0.9, edgecolor='#cccccc', fancybox=False)
+    fig1.tight_layout()
+    st.pyplot(fig1, use_container_width=True)
+    plt.close(fig1)
+
+# ── Perfil recubrimiento (opcional) ───────────────────────
 if tiene_rec:
     rec = pd.read_csv(f_rec)
-    with col_opt1:
+    idx_rec = 1
+    with perfil_cols[idx_rec]:
         fig_r, ax_r = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
         x_pct = rec['x']
         for zona, col_z, nombre in [
@@ -578,9 +584,11 @@ if tiene_rec:
         st.pyplot(fig_r, use_container_width=True)
         plt.close(fig_r)
 
+# ── PD200 frío (opcional) ──────────────────────────────────
 if tiene_pd200:
     pd200 = leer_pd200(f_pd200, ancho_galv)
-    with (col_opt2 if tiene_rec else col_opt1):
+    idx_pd = (2 if tiene_rec else 1)
+    with perfil_cols[idx_pd]:
         fig_p, ax_p = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
         ax_p.plot(pd200['Pos_mm'], pd200['Galv_mm']*1000,  color=AZUL,  lw=1.4, label='Galvanizada (µm)')
         ax_p.plot(pd200['Pos_mm'], pd200['Decap_mm']*1000, color=AMBAR, lw=1.4, ls='--', label='Decapada (µm)')
@@ -589,7 +597,7 @@ if tiene_pd200:
         ax_p.axvspan(0,              80,        alpha=0.08, color=ROJO)
         ax_p.axvspan(ancho_galv-80, ancho_galv, alpha=0.08, color=ROJO)
         y_top = pd200['Galv_mm'].max() * 1000
-        ax_p.text(40,          y_top, 'Op',    ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
+        ax_p.text(40,            y_top, 'Op',    ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
         ax_p.text(ancho_galv-40, y_top, 'Motor', ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
         ax_p.set_xlabel('Posición transversal (mm · desde borde Op)', fontsize=8, color=GRIS)
         ax_p.set_ylabel('Espesor (µm)', fontsize=8, color=GRIS)
