@@ -143,8 +143,8 @@ with st.sidebar:
         st.success(f"Detectada: **{capa_auto}**")
 
     st.markdown("---")
-    st.markdown("**ℹ️ Convención de lados**")
-    st.markdown("- Operador MC4 = Motor GLV\n- Motor MC4 = Operador GLV\n- El rollo se enrolla en sentido inverso")
+    st.markdown("**ℹ️ Lados del rollo**")
+    st.markdown("Los lados corresponden a las columnas del Triple Spot:\n- **Motor** = TRIPLE SPOT LADO MOTOR\n- **Operador** = TRIPLE SPOT LADO OPERADOR")
 
 # ══════════════════════════════════════
 # FUNCIONES
@@ -278,15 +278,15 @@ with col_g1:
     fig2, ax2 = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
     sm = 10
     ax2.plot(ts['x'], ts['TRIPLE SPOT LADO OPERADOR'].rolling(sm,center=True,min_periods=1).mean(),
-             color='#2196f3', lw=1.5, label=f'Izquierdo (operador) · {ts_operador:.1f}', zorder=4)
+             color='#2196f3', lw=1.5, label=f'Operador · {ts_operador:.1f}', zorder=4)
     ax2.plot(ts['x'], ts['TRIPLE SPOT CENTRO LINEA'].rolling(sm,center=True,min_periods=1).mean(),
              color='#212121', lw=1.5, label=f'Centro · {ts_centro:.1f}', zorder=4)
     ax2.plot(ts['x'], ts['TRIPLE SPOT LADO MOTOR'].rolling(sm,center=True,min_periods=1).mean(),
-             color='#f44336', lw=1.5, label=f'Derecho (motor) · {ts_motor:.1f}', zorder=4)
+             color='#f44336', lw=1.5, label=f'Motor · {ts_motor:.1f}', zorder=4)
     prom_total_s = ((ts['TRIPLE SPOT LADO MOTOR'] + ts['TRIPLE SPOT CENTRO LINEA'] + ts['TRIPLE SPOT LADO OPERADOR']) / 3
                     ).rolling(sm,center=True,min_periods=1).mean()
     ax2.plot(ts['x'], prom_total_s, color='#9C27B0', lw=1.5, ls='--',
-             label=f'Promedio D+C+I · {(ts_motor+ts_centro+ts_operador)/3:.1f}', zorder=4)
+             label=f'Promedio M+C+Op · {(ts_motor+ts_centro+ts_operador)/3:.1f}', zorder=4)
 
     if lim:
         ymax_band = max(ts['TRIPLE SPOT LADO MOTOR'].max(), lim['max']) * 1.03
@@ -305,7 +305,7 @@ with col_g1:
     add_zona_spans(ax2, largo_total)
     ax2.set_xlabel('Metros de rollo', fontsize=8, color=GRIS)
     ax2.set_ylabel('Capa (g/m²)', fontsize=8, color=GRIS)
-    style_ax(ax2, 'Izquierdo / Centro / Derecho — distribución de capa en el ANCHO del rollo')
+    style_ax(ax2, 'Operador / Centro / Motor — distribución de capa en el ANCHO del rollo')
     ax2.legend(fontsize=7, loc='lower center', ncol=2, framealpha=0.9,
                edgecolor='#cccccc', fancybox=False, bbox_to_anchor=(0.5, -0.32))
     fig2.tight_layout()
@@ -357,8 +357,8 @@ with col_g3:
 
     ax3.fill_between(ts['x'], desbal_serie, 0, where=(desbal_serie > 0), alpha=0.15, color=ROJO, zorder=1)
     ax3.fill_between(ts['x'], desbal_serie, 0, where=(desbal_serie < 0), alpha=0.15, color=VERDE, zorder=1)
-    ax3.plot(ts['x'], desbal_serie,  color='#5555aa', lw=0.8, alpha=0.5, zorder=2, label='Der−Izq por lectura')
-    ax3.plot(ts['x'], desbal_smooth, color='#2196f3', lw=1.8, zorder=3, label='Der−Izq suavizado (×30)')
+    ax3.plot(ts['x'], desbal_serie,  color='#5555aa', lw=0.8, alpha=0.5, zorder=2, label='Motor−Op por lectura')
+    ax3.plot(ts['x'], desbal_smooth, color='#2196f3', lw=1.8, zorder=3, label='Motor−Op suavizado (×30)')
     ax3.axhline(0, color=AZUL, lw=1.0, alpha=0.6, zorder=4)
     ax3.axhline(desbalance, color=ROJO, lw=1.0, ls='--', alpha=0.7, zorder=4,
                 label=f'Prom {desbalance:+.1f} g/m²')
@@ -371,8 +371,8 @@ with col_g3:
 
     add_zona_spans(ax3, largo_total)
     ax3.set_xlabel('Metros de rollo', fontsize=8, color=GRIS)
-    ax3.set_ylabel('Der − Izq (g/m²)', fontsize=8, color=GRIS)
-    style_ax(ax3, 'Desbalance lateral Derecho−Izquierdo → ¿cuál lado tiene más capa?')
+    ax3.set_ylabel('Motor − Operador (g/m²)', fontsize=8, color=GRIS)
+    style_ax(ax3, 'Desbalance Motor−Operador → ¿cuál lado tiene más capa?')
     ax3.legend(fontsize=7, loc='lower right', framealpha=0.9, edgecolor='#cccccc', fancybox=False)
     fig3.tight_layout()
     st.pyplot(fig3, use_container_width=True)
@@ -381,7 +381,7 @@ with col_g3:
 with col_g4:
     fig4, ax4 = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
 
-    lados     = ['Izquierdo\n(operador)', 'Centro', 'Derecho\n(motor)']
+    lados     = ['Operador', 'Centro', 'Motor']
     promedios = [ts_operador, ts_centro, ts_motor]
     colores_b = ['#2196f3', '#4caf50', '#f44336']
     bars = ax4.bar(lados, promedios, color=colores_b, width=0.5, edgecolor='white', lw=1.8, zorder=3)
@@ -422,13 +422,13 @@ with col_g5:
     ax5.fill_between(ts['x'], acumulado, 0, where=(acumulado >= 0), alpha=0.18, color='#2196f3', zorder=1)
     ax5.fill_between(ts['x'], acumulado, 0, where=(acumulado < 0),  alpha=0.18, color='#f44336', zorder=1)
     ax5.plot(ts['x'], acumulado, color='#1a237e', lw=1.8, zorder=3,
-             label=f'Acumulado Der−Izq (Final: {acum_final:+.0f})')
+             label=f'Acumulado Motor−Op (Final: {acum_final:+.0f})')
     ax5.axhline(0, color=AZUL, lw=1.0, alpha=0.5, zorder=4)
 
     add_zona_spans(ax5, largo_total)
     ax5.set_xlabel('Metros de rollo', fontsize=8, color=GRIS)
-    ax5.set_ylabel('Acumulado Der−Izq (g/m²)', fontsize=8, color=GRIS)
-    style_ax(ax5, 'Der−Izq ACUMULADO — señal de lomo',
+    ax5.set_ylabel('Acumulado Motor−Op (g/m²)', fontsize=8, color=GRIS)
+    style_ax(ax5, 'Motor−Op ACUMULADO — señal de lomo',
              subtitle='Si la línea baja/sube consistentemente → desbalance sistemático (lomo)')
     ax5.legend(fontsize=7, loc='upper right', framealpha=0.9, edgecolor='#cccccc', fancybox=False)
     ax5.text(0.02, 0.04,
@@ -455,7 +455,7 @@ with col_g6:
     add_zona_spans(ax6, largo_total)
     ax6.set_xlabel('Metros', fontsize=8, color=GRIS)
     ax6.set_ylabel('Crown (g/m²)', fontsize=8, color=GRIS)
-    style_ax(ax6, 'Crown = Centro − (Izq+Der)/2  · corona / build-up')
+    style_ax(ax6, 'Crown = Centro − (Motor+Op)/2  · corona / build-up')
     ax6.legend(fontsize=7.5, loc='upper right', framealpha=0.9, edgecolor='#cccccc', fancybox=False)
     fig6.tight_layout()
     st.pyplot(fig6, use_container_width=True)
@@ -570,14 +570,14 @@ with perfil_cols[0]:
     ax1.axvline(750, color='#8338EC', lw=1, ls=':', alpha=0.6)
     ax1.set_xlim(1540, 0)
 
-    for xi, yi, lbl, col_pt in [(1450, ts_motor,'Motor',ROJO), (750, ts_centro,'Centro',AZUL), (50, ts_operador,'Op',VERDE)]:
+    for xi, yi, lbl, col_pt in [(1450, ts_motor,'Motor',ROJO), (750, ts_centro,'Centro',AZUL), (50, ts_operador,'Operador',VERDE)]:
         ax1r.scatter(xi, yi, color=col_pt, s=90, zorder=5, edgecolors='white', lw=1.5)
         ax1r.annotate(f'{lbl}\n{yi:.0f}', (xi, yi), textcoords='offset points',
                       xytext=(-28, 5), fontsize=7, color=col_pt, fontweight='bold')
     ax1r.set_ylabel('Zinc promedio (g/m²)', fontsize=8, color=GRIS)
     ax1r.tick_params(labelsize=7, colors=GRIS)
     ax1r.spines['top'].set_visible(False)
-    ax1.set_xlabel('← Motor GLV      Ancho (mm)      Operador GLV →', fontsize=8, color=GRIS)
+    ax1.set_xlabel('← Motor      Ancho (mm)      Operador →', fontsize=8, color=GRIS)
     ax1.set_ylabel('Perfil espesor relativo (µm)', fontsize=8, color=GRIS)
     style_ax(ax1, 'Perfil caliente PM400 + Zinc triple spot')
     ax1.legend(fontsize=7, loc='lower center', ncol=2, framealpha=0.9, edgecolor='#cccccc', fancybox=False)
@@ -635,9 +635,9 @@ if tiene_pd200:
         ax_p.axvspan(0,               80,         alpha=0.08, color=ROJO)
         ax_p.axvspan(ancho_real - 80, ancho_real, alpha=0.08, color=ROJO)
         y_top = df_galv['Galv_mm'].max() * 1000 if not df_galv.empty else 1.3
-        ax_p.text(40,              y_top, 'Op',    ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
-        ax_p.text(ancho_real - 40, y_top, 'Motor', ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
-        ax_p.set_xlabel('Posición transversal (mm · desde borde Op)', fontsize=8, color=GRIS)
+        ax_p.text(40,              y_top, 'Operador', ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
+        ax_p.text(ancho_real - 40, y_top, 'Motor',    ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
+        ax_p.set_xlabel('Posición transversal (mm · desde borde Operador)', fontsize=8, color=GRIS)
         ax_p.set_ylabel('Espesor (µm)', fontsize=8, color=GRIS)
         style_ax(ax_p, 'Perfil frío PD200 — Galvanizada vs Decapada')
         ax_p.legend(fontsize=7.5, loc='lower center', framealpha=0.85)
@@ -700,6 +700,6 @@ st.dataframe(
 
 st.markdown("---")
 st.markdown(
-    "<small style='color:#9CA3AF'>Motor GLV = Operador MC4 · Operador GLV = Motor MC4</small>",
+    "<small style='color:#9CA3AF'>Lados según columnas Triple Spot: Motor = TRIPLE SPOT LADO MOTOR · Operador = TRIPLE SPOT LADO OPERADOR</small>",
     unsafe_allow_html=True
 )
