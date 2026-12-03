@@ -6,7 +6,6 @@ Streamlit app: sube tus CSVs y el xlsx, genera el reporte automáticamente.
 import streamlit as st
 import pandas as pd
 import numpy as np
-import openpyxl
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
@@ -121,7 +120,6 @@ with st.sidebar:
 
     st.markdown("**Opcionales**")
     f_rec   = st.file_uploader("Perfil Recubrimiento PG100 (.csv)", type=['csv'], key='rec')
-    f_pd200 = st.file_uploader("PD200 Medición Manual (.xlsx)",      type=['xlsx'], key='pd200')
 
     st.markdown("---")
     ancho_galv = st.number_input("Ancho galvanizada (mm)", value=1483, step=1,
@@ -151,25 +149,16 @@ with st.sidebar:
 # ══════════════════════════════════════
 # FUNCIONES
 # ══════════════════════════════════════
-@st.cache_data
-def leer_pd200(archivo, ancho):
-    wb = openpyxl.load_workbook(archivo, read_only=True, data_only=True)
-    ws = wb.active
-    rows = []
-    for i, row in enumerate(ws.iter_rows(values_only=True)):
-        if i < 9: continue
-        if isinstance(row[0], (int,float)) and isinstance(row[2], (float,int)) and row[2] is not None:
-            rows.append({'Pos_pulg': row[1], 'Galv_mm': row[2], 'Decap_mm': row[3], 'Bloque': 'Op'})
-        if isinstance(row[5], (int,float)) and isinstance(row[7], (float,int)) and row[7] is not None:
-            rows.append({'Pos_pulg': row[6], 'Galv_mm': row[7], 'Decap_mm': row[8], 'Bloque': 'Centro'})
-        if isinstance(row[10], (int,float)) and isinstance(row[12], (float,int)) and row[12] is not None:
-            rows.append({'Pos_pulg': row[11], 'Galv_mm': row[12], 'Decap_mm': row[13], 'Bloque': 'Motor'})
-    df = pd.DataFrame(rows).dropna(subset=['Galv_mm'])
-    def calc_pos(r):
-        return ancho - r['Pos_pulg']*25.4 if r['Bloque'] == 'Motor' else r['Pos_pulg']*25.4
-    df['Pos_mm'] = df.apply(calc_pos, axis=1)
+def procesar_pd200_manual(df_raw):
+    """Limpia y prepara el DataFrame capturado manualmente en la tabla editable."""
+    df = df_raw.copy()
+    df = df.dropna(subset=['Pos_mm'])
+    df['Pos_mm']   = pd.to_numeric(df['Pos_mm'],   errors='coerce')
+    df['Galv_mm']  = pd.to_numeric(df['Galv_mm'],  errors='coerce')
+    df['Decap_mm'] = pd.to_numeric(df['Decap_mm'], errors='coerce')
+    df = df.dropna(subset=['Pos_mm'])
     df['Recub_um'] = (df['Galv_mm'] - df['Decap_mm']) * 1000
-    return df.sort_values('Pos_mm').dropna(subset=['Recub_um'])
+    return df.sort_values('Pos_mm').reset_index(drop=True)
 
 def style_ax(ax, title, subtitle=''):
     ax.set_facecolor(BG_AX)
@@ -522,8 +511,46 @@ with col_pie_c:
 # ══════════════════════════════════════
 # SECCIÓN 5: Perfiles (caliente + recubrimiento + PD200 frío)
 # ══════════════════════════════════════
-tiene_rec   = f_rec   is not None
-tiene_pd200 = f_pd200 is not None
+tiene_rec = f_rec is not None
+
+# ══════════════════════════════════════
+# CAPTURA MANUAL PD200
+# ══════════════════════════════════════
+st.markdown('<p class="section-hdr">Datos PD200 — Medición manual (opcional)</p>', unsafe_allow_html=True)
+
+with st.expander("📋 Capturar datos del perfil frío PD200", expanded=False):
+    st.markdown(
+        "Copia los datos de la columna **CÁLCULOS PERFIL** del xlsx (Pos. mm · Galv. mm · Decap. mm). "
+        "Puedes editar las celdas directamente o pegar desde Excel."
+    )
+
+    # Tabla con datos de ejemplo vacíos (90 filas, posiciones típicas)
+    _default_rows = [
+        {'Pos_mm': float(i*16), 'Galv_mm': None, 'Decap_mm': None}
+        for i in range(90)
+    ]
+    _df_default = pd.DataFrame(_default_rows)
+
+    df_pd200_input = st.data_editor(
+        _df_default,
+        column_config={
+            'Pos_mm':   st.column_config.NumberColumn('Pos. (mm)',   format='%.1f', min_value=0),
+            'Galv_mm':  st.column_config.NumberColumn('Galv. (mm)',  format='%.4f'),
+            'Decap_mm': st.column_config.NumberColumn('Decap. (mm)', format='%.4f'),
+        },
+        num_rows='dynamic',
+        use_container_width=True,
+        key='pd200_editor',
+        height=300,
+    )
+
+    _tiene_datos = df_pd200_input['Galv_mm'].notna().any()
+    if _tiene_datos:
+        st.success(f"✅ {df_pd200_input['Galv_mm'].notna().sum()} lecturas cargadas")
+    else:
+        st.info("Llena al menos la columna Galv. (mm) para ver la gráfica.")
+
+tiene_pd200 = df_pd200_input['Galv_mm'].notna().any() if 'pd200_editor' in st.session_state else False
 
 st.markdown('<p class="section-hdr">Perfiles de espesor y recubrimiento</p>', unsafe_allow_html=True)
 
@@ -586,19 +613,30 @@ if tiene_rec:
 
 # ── PD200 frío (opcional) ──────────────────────────────────
 if tiene_pd200:
-    pd200 = leer_pd200(f_pd200, ancho_galv)
+    pd200 = procesar_pd200_manual(df_pd200_input)
     idx_pd = (2 if tiene_rec else 1)
     with perfil_cols[idx_pd]:
         fig_p, ax_p = plt.subplots(figsize=(7, 4), facecolor=BG_FIG)
-        ax_p.plot(pd200['Pos_mm'], pd200['Galv_mm']*1000,  color=AZUL,  lw=1.4, label='Galvanizada (µm)')
-        ax_p.plot(pd200['Pos_mm'], pd200['Decap_mm']*1000, color=AMBAR, lw=1.4, ls='--', label='Decapada (µm)')
-        ax_p.fill_between(pd200['Pos_mm'], pd200['Galv_mm']*1000, pd200['Decap_mm']*1000,
-                         alpha=0.15, color=ROJO, label='Capa de zinc')
-        ax_p.axvspan(0,              80,        alpha=0.08, color=ROJO)
-        ax_p.axvspan(ancho_galv-80, ancho_galv, alpha=0.08, color=ROJO)
-        y_top = pd200['Galv_mm'].max() * 1000
-        ax_p.text(40,            y_top, 'Op',    ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
-        ax_p.text(ancho_galv-40, y_top, 'Motor', ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
+        df_galv  = pd200.dropna(subset=['Galv_mm'])
+        df_decap = pd200.dropna(subset=['Decap_mm'])
+        if not df_galv.empty:
+            ax_p.plot(df_galv['Pos_mm'],  df_galv['Galv_mm']*1000,
+                      color=AZUL,  lw=1.4, label='Galvanizada (µm)')
+        if not df_decap.empty:
+            ax_p.plot(df_decap['Pos_mm'], df_decap['Decap_mm']*1000,
+                      color=AMBAR, lw=1.4, ls='--', label='Decapada (µm)')
+        df_ambos = pd200.dropna(subset=['Galv_mm', 'Decap_mm'])
+        if not df_ambos.empty:
+            ax_p.fill_between(df_ambos['Pos_mm'],
+                              df_ambos['Galv_mm']*1000,
+                              df_ambos['Decap_mm']*1000,
+                              alpha=0.15, color=ROJO, label='Capa de zinc')
+        ancho_real = pd200['Pos_mm'].max()
+        ax_p.axvspan(0,               80,         alpha=0.08, color=ROJO)
+        ax_p.axvspan(ancho_real - 80, ancho_real, alpha=0.08, color=ROJO)
+        y_top = df_galv['Galv_mm'].max() * 1000 if not df_galv.empty else 1.3
+        ax_p.text(40,              y_top, 'Op',    ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
+        ax_p.text(ancho_real - 40, y_top, 'Motor', ha='center', fontsize=7.5, color=ROJO, fontweight='bold')
         ax_p.set_xlabel('Posición transversal (mm · desde borde Op)', fontsize=8, color=GRIS)
         ax_p.set_ylabel('Espesor (µm)', fontsize=8, color=GRIS)
         style_ax(ax_p, 'Perfil frío PD200 — Galvanizada vs Decapada')
